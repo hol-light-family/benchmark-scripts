@@ -3,15 +3,16 @@
 #            [runs output dir path]
 #
 # Creates a fresh HOL Light workspace, runs holtest, s2n-bignum ARM and x86,
-# Flyspeck, Navier_Stokes, catalan-is-irrational, Poincare, LightCake, and
-# parallel 4CT, writes all result JSON files to a dated directory under benchmark-results,
-# and prepends the run to runs.json.
+# Flyspeck, Navier_Stokes, catalan-is-irrational, Poincare, LightCake,
+# parallel 4CT, and SquarePacking, writes all result JSON files to a dated
+# directory under benchmark-results, and prepends the run to runs.json.
 #
-# s2n-bignum, Flyspeck, Navier_Stokes, catalan-is-irrational, Poincare, and
-# LightCake default to the latest commit (HEAD) of their default branches. Set
-# S2N_BIGNUM_COMMIT, FLYSPECK_COMMIT, NAVIER_STOKES_COMMIT,
-# CATALAN_IS_IRRATIONAL_COMMIT, POINCARE_COMMIT, or LIGHTCAKE_COMMIT to pin a
-# specific commit-ish instead.
+# s2n-bignum, Flyspeck, Navier_Stokes, catalan-is-irrational, Poincare,
+# LightCake, and SquarePacking default to the latest commit (HEAD) of their
+# default branches. Set S2N_BIGNUM_COMMIT, FLYSPECK_COMMIT,
+# NAVIER_STOKES_COMMIT, CATALAN_IS_IRRATIONAL_COMMIT, POINCARE_COMMIT,
+# LIGHTCAKE_COMMIT, or SQUARE_PACKING_COMMIT to pin a specific commit-ish
+# instead.
 #
 # Set NOTIFY_TO to an e-mail address to be notified. Each benchmark's run.sh
 # sends its own message when it ends, and run-all.sh sends a final summary, or
@@ -48,6 +49,8 @@ poincare_repo_url=${POINCARE_REPO_URL:-https://github.com/hol-light-family/Poinc
 poincare_commit=${POINCARE_COMMIT:-HEAD}
 lightcake_repo_url=${LIGHTCAKE_REPO_URL:-https://github.com/hol-light-family/LightCake.git}
 lightcake_commit=${LIGHTCAKE_COMMIT:-HEAD}
+square_packing_repo_url=${SQUARE_PACKING_REPO_URL:-https://github.com/hol-light-family/SquarePacking.git}
+square_packing_commit=${SQUARE_PACKING_COMMIT:-HEAD}
 
 mkdir -p "$results_root" "$runs_parent"
 results_root=$(cd "$results_root" && pwd)
@@ -308,6 +311,22 @@ else
   record_failure "4CT (exit $status)"
 fi
 
+# SquarePacking runs alone: its n10 and n12 builds use every core (OCaml
+# domains, and processes for the n10 search), and n12 needs about 30 GB.
+echo
+echo "===== Clone SquarePacking ====="
+"$script_dir/square-packing/ubuntu/clone-repo.sh" \
+  "$workspace" "$square_packing_repo_url" "$square_packing_commit" \
+  > "$workspace/logs/square-packing-clone.log" 2>&1
+echo "SquarePacking: $(cat "$workspace/SquarePacking/SQUARE_PACKING_COMMIT")"
+"$script_dir/square-packing/ubuntu/install-dependencies.sh" "$workspace/SquarePacking" \
+  > "$workspace/logs/square-packing-dependencies.log" 2>&1
+run_and_record \
+  "SquarePacking" \
+  "$workspace/logs/square-packing-run-wrapper.log" \
+  "$script_dir/square-packing/ubuntu/run.sh" \
+  "$workspace/SquarePacking" "$hol_dir" "$workspace/logs/square-packing-run.log"
+
 collect_and_record \
   "Flyspeck" \
   "$workspace/logs/flyspeck-collect.stdout.json" \
@@ -344,8 +363,14 @@ collect_and_record \
   "$script_dir/4CT/collect-results.py" \
   "$hol_dir" "$workspace/logs/4ct-run.log" \
   -o "$result_dir/4ct-results.json"
+collect_and_record \
+  "SquarePacking" \
+  "$workspace/logs/square-packing-collect.stdout.json" \
+  "$script_dir/square-packing/collect-results.py" \
+  "$workspace/SquarePacking" "$workspace/logs/square-packing-run.log" \
+  --hol-light-dir "$hol_dir" -o "$result_dir/square-packing-results.json"
 
-# Publish the run to the results index only if all nine report files exist.
+# Publish the run to the results index only if all ten report files exist.
 export RUN_ALL_RESULT_DIR="$result_dir"
 export RUN_ALL_RESULTS_ROOT="$results_root"
 export RUN_ALL_RUN_ID="$run_id"
@@ -376,6 +401,7 @@ report_entries = [
     ("Poincare conjecture", "poincare-results.json"),
     ("CakeML compiler correctness (LightCake)", "lightcake-results.json"),
     ("Four Colour Theorem", "4ct-results.json"),
+    ("Square packing s(n) (SquarePacking)", "square-packing-results.json"),
 ]
 missing = [name for _, name in report_entries if not (result_dir / name).is_file()]
 if missing:
@@ -408,6 +434,7 @@ manifest = {
         "catalan-is-irrational": "https://github.com/hol-light-family/catalan-is-irrational",
         "Poincare": "https://github.com/hol-light-family/Poincare",
         "LightCake": "https://github.com/hol-light-family/LightCake",
+        "SquarePacking": "https://github.com/hol-light-family/SquarePacking",
         "benchmark-scripts": "https://github.com/hol-light-family/benchmark-scripts",
     },
     "reports": [{"label": label, "file": name} for label, name in report_entries],
