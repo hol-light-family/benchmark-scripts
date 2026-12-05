@@ -13,7 +13,8 @@
 #
 # Notifications are off unless NOTIFY_TO is set, so scripts behave as before
 # when it is not. Settings (environment):
-#   NOTIFY_TO         recipient address (required to enable notifications)
+#   NOTIFY_TO         recipient address, or several separated by commas or
+#                     spaces (required to enable notifications)
 #   NOTIFY_FROM       optional From: address
 #   NOTIFY_LOG        log to tail when notify_on_exit is given no log file
 #   NOTIFY_SUMMARY    optional extra text appended to the body
@@ -38,20 +39,27 @@ NOTIFY_SENT=0
 notify_send() {  # notify_send <subject> <body file>
   local subject=$1 body=$2 to=${NOTIFY_TO:-}
   [ -n "$to" ] || return 0
+  # One argument per address; the To: header lists them comma-separated.
+  local -a rcpts
+  read -r -a rcpts <<< "${to//,/ }"
+  [ "${#rcpts[@]}" -gt 0 ] || return 0
+  local to_header
+  to_header=$(printf '%s, ' "${rcpts[@]}")
+  to_header=${to_header%, }
   local headers
-  headers=$(printf 'To: %s\nSubject: %s\n' "$to" "$subject")
+  headers=$(printf 'To: %s\nSubject: %s\n' "$to_header" "$subject")
   if [ -n "${NOTIFY_FROM:-}" ]; then
     headers=$(printf 'From: %s\n%s' "$NOTIFY_FROM" "$headers")
   fi
   if command -v mail >/dev/null 2>&1; then
     if [ -n "${NOTIFY_FROM:-}" ]; then
-      mail -s "$subject" -r "$NOTIFY_FROM" "$to" < "$body" && return 0
+      mail -s "$subject" -r "$NOTIFY_FROM" "${rcpts[@]}" < "$body" && return 0
     else
-      mail -s "$subject" "$to" < "$body" && return 0
+      mail -s "$subject" "${rcpts[@]}" < "$body" && return 0
     fi
   fi
   if command -v msmtp >/dev/null 2>&1; then
-    { printf '%s\n\n' "$headers"; cat "$body"; } | msmtp "$to" && return 0
+    { printf '%s\n\n' "$headers"; cat "$body"; } | msmtp "${rcpts[@]}" && return 0
   fi
   if command -v sendmail >/dev/null 2>&1; then
     { printf '%s\n\n' "$headers"; cat "$body"; } | sendmail -t && return 0

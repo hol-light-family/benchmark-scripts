@@ -50,8 +50,12 @@ The script runs the major stages sequentially, except Flyspeck, Navier-Stokes,
 catalan-is-irrational, Poincare, LightCake, and parallel 4CT. Those six overlap
 because Flyspeck, Navier-Stokes, catalan-is-irrational, Poincare, and LightCake
 are single-core. SquarePacking runs alone after them, because its builds use
-every core. If a benchmark fails,
-the script still attempts to collect its report and continue, then exits nonzero.
+every core. If a benchmark's clone, dependency install, run, or collection
+fails, the script records the failure, skips that benchmark's later steps, and
+continues with the others. It then indexes the run with the reports that exist,
+lists the failed steps and missing reports in the manifest's `notes`, and exits
+nonzero. The final e-mail lists the failed steps, and the step that was running
+if the script stopped early.
 It refuses to overwrite an existing result directory.
 
 ## E-mail notifications
@@ -64,7 +68,8 @@ NOTIFY_TO=you@example.com ./run-all.sh <HOL Light repo URL> <commit-ish>
 ```
 
 Each message has the exit status, host, elapsed time, and the last lines of
-the log. Nothing is sent when `NOTIFY_TO` is unset. The scripts try `mail`,
+the log. `NOTIFY_TO` may list several addresses separated by commas. Nothing
+is sent when `NOTIFY_TO` is unset. The scripts try `mail`,
 `msmtp`, then `sendmail`, so configure one of them on the machine (for
 example `~/.msmtprc`); no credentials are stored in this repository. If no
 mailer works, the message is saved as `UNSENT-*.txt` in `$NOTIFY_UNSENT_DIR`
