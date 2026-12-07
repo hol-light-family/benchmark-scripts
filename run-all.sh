@@ -3,8 +3,8 @@
 #            [runs output dir path]
 #
 # Creates a fresh HOL Light workspace, runs holtest, s2n-bignum ARM and x86,
-# Flyspeck, Navier_Stokes, catalan-is-irrational, Poincare, LightCake,
-# parallel 4CT, and SquarePacking, writes all result JSON files to a dated
+# Flyspeck, Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare,
+# LightCake, parallel 4CT, and SquarePacking, writes all result JSON files to a dated
 # directory under benchmark-results, and prepends the run to runs.json.
 #
 # If a benchmark's clone, dependency install, run, or collection fails, the
@@ -12,10 +12,11 @@
 # indexed with the reports that exist, the failures are listed in the
 # manifest's notes, and the script exits nonzero.
 #
-# s2n-bignum, Flyspeck, Navier_Stokes, catalan-is-irrational, Poincare,
-# LightCake, and SquarePacking default to the latest commit (HEAD) of their
+# s2n-bignum, Flyspeck, Navier_Stokes, catalan-is-irrational, Horned_Sphere,
+# Poincare, LightCake, and SquarePacking default to the latest commit (HEAD) of their
 # default branches. Set S2N_BIGNUM_COMMIT, FLYSPECK_COMMIT,
-# NAVIER_STOKES_COMMIT, CATALAN_IS_IRRATIONAL_COMMIT, POINCARE_COMMIT,
+# NAVIER_STOKES_COMMIT, CATALAN_IS_IRRATIONAL_COMMIT, HORNED_SPHERE_COMMIT,
+# POINCARE_COMMIT,
 # LIGHTCAKE_COMMIT, or SQUARE_PACKING_COMMIT to pin a specific commit-ish
 # instead.
 #
@@ -51,6 +52,8 @@ navier_stokes_repo_url=${NAVIER_STOKES_REPO_URL:-https://github.com/hol-light-fa
 navier_stokes_commit=${NAVIER_STOKES_COMMIT:-HEAD}
 catalan_is_irrational_repo_url=${CATALAN_IS_IRRATIONAL_REPO_URL:-https://github.com/hol-light-family/catalan-is-irrational.git}
 catalan_is_irrational_commit=${CATALAN_IS_IRRATIONAL_COMMIT:-HEAD}
+horned_sphere_repo_url=${HORNED_SPHERE_REPO_URL:-https://github.com/hol-light-family/Horned_Sphere.git}
+horned_sphere_commit=${HORNED_SPHERE_COMMIT:-HEAD}
 poincare_repo_url=${POINCARE_REPO_URL:-https://github.com/hol-light-family/Poincare.git}
 poincare_commit=${POINCARE_COMMIT:-HEAD}
 lightcake_repo_url=${LIGHTCAKE_REPO_URL:-https://github.com/hol-light-family/LightCake.git}
@@ -224,6 +227,44 @@ collect_and_record() {
   fi
 }
 
+# Flyspeck is the longest benchmark (about 4 hours) and is single-core, so it
+# is started in the background here and runs alongside holtest and s2n-bignum.
+# It is waited for with the other background benchmarks further down.
+parallel_labels=()
+parallel_pids=()
+# start_parallel <label> <wrapper log> <command...>
+start_parallel() {
+  local label=$1 wrapper_log=$2
+  shift 2
+  "$@" > "$wrapper_log" 2>&1 &
+  parallel_labels+=("$label")
+  parallel_pids+=("$!")
+}
+
+# clone_benchmark <label> <log name> <script dir> <repo URL> <commit-ish>
+#                 <checkout dir> <commit file>
+clone_benchmark() {
+  local label=$1 log_name=$2 dir=$3 url=$4 commit=$5 checkout=$6 commit_file=$7
+  echo
+  echo "===== Clone $label ====="
+  if setup_step "$label clone" "$workspace/logs/$log_name-clone.log" \
+      "$script_dir/$dir/ubuntu/clone-repo.sh" "$workspace" "$url" "$commit"; then
+    echo "$label: $(cat "$workspace/$checkout/$commit_file")"
+    return 0
+  fi
+  return 1
+}
+
+flyspeck_ready=false
+clone_benchmark Flyspeck flyspeck Flyspeck \
+  "$flyspeck_repo_url" "$flyspeck_commit" Flyspeck FLYSPECK_COMMIT \
+  && flyspeck_ready=true
+if $flyspeck_ready; then
+  start_parallel Flyspeck "$workspace/logs/flyspeck-run-wrapper.log" \
+    "$script_dir/Flyspeck/ubuntu/run.sh" \
+    "$workspace/Flyspeck" "$hol_dir" "$workspace/logs/flyspeck-run.log"
+fi
+
 # HOL Light holtest.
 echo
 echo "===== Prepare holtest dependencies ====="
@@ -266,34 +307,19 @@ if setup_step "s2n-bignum clone" "$workspace/logs/s2n-clone.log" \
   done
 fi
 
-# Flyspeck, Navier_Stokes, catalan-is-irrational, Poincare, LightCake, and 4CT
-# can safely overlap: Flyspeck's full sequence and the Navier_Stokes,
+# Navier_Stokes, catalan-is-irrational, Poincare, LightCake, and 4CT run
+# together here, and Flyspeck (started before holtest) is still running with
+# them if it has not finished. They can safely overlap: Flyspeck's full
+# sequence and the Navier_Stokes,
 # catalan-is-irrational, Poincare, and LightCake sessions are single-core (Navier_Stokes
 # peaks at about 8 GB, Poincare at about 18 GB), while 4CT uses OCaml domains
 # and the run script enforces its own limit.
 #
-# clone_benchmark <label> <log name> <script dir> <repo URL> <commit-ish>
-#                 <checkout dir> <commit file>
-clone_benchmark() {
-  local label=$1 log_name=$2 dir=$3 url=$4 commit=$5 checkout=$6 commit_file=$7
-  echo
-  echo "===== Clone $label ====="
-  if setup_step "$label clone" "$workspace/logs/$log_name-clone.log" \
-      "$script_dir/$dir/ubuntu/clone-repo.sh" "$workspace" "$url" "$commit"; then
-    echo "$label: $(cat "$workspace/$checkout/$commit_file")"
-    return 0
-  fi
-  return 1
-}
-
-flyspeck_ready=false
 navier_stokes_ready=false
 catalan_is_irrational_ready=false
+horned_sphere_ready=false
 poincare_ready=false
 lightcake_ready=false
-clone_benchmark Flyspeck flyspeck Flyspeck \
-  "$flyspeck_repo_url" "$flyspeck_commit" Flyspeck FLYSPECK_COMMIT \
-  && flyspeck_ready=true
 clone_benchmark Navier_Stokes navier-stokes navier-stokes \
   "$navier_stokes_repo_url" "$navier_stokes_commit" \
   Navier_Stokes NAVIER_STOKES_COMMIT \
@@ -302,6 +328,10 @@ clone_benchmark catalan-is-irrational catalan-is-irrational catalan-is-irrationa
   "$catalan_is_irrational_repo_url" "$catalan_is_irrational_commit" \
   catalan-is-irrational CATALAN_IS_IRRATIONAL_COMMIT \
   && catalan_is_irrational_ready=true
+clone_benchmark Horned_Sphere horned-sphere horned-sphere \
+  "$horned_sphere_repo_url" "$horned_sphere_commit" \
+  Horned_Sphere HORNED_SPHERE_COMMIT \
+  && horned_sphere_ready=true
 clone_benchmark Poincare poincare poincare \
   "$poincare_repo_url" "$poincare_commit" Poincare POINCARE_COMMIT \
   && poincare_ready=true
@@ -310,24 +340,8 @@ clone_benchmark LightCake lightcake lightcake \
   && lightcake_ready=true
 
 echo
-echo "===== Start Flyspeck, Navier_Stokes, catalan-is-irrational, Poincare, LightCake, and parallel 4CT ====="
-current_step="Flyspeck, Navier_Stokes, catalan-is-irrational, Poincare, LightCake, and 4CT"
-parallel_labels=()
-parallel_pids=()
-# start_parallel <label> <wrapper log> <command...>
-start_parallel() {
-  local label=$1 wrapper_log=$2
-  shift 2
-  "$@" > "$wrapper_log" 2>&1 &
-  parallel_labels+=("$label")
-  parallel_pids+=("$!")
-}
-
-if $flyspeck_ready; then
-  start_parallel Flyspeck "$workspace/logs/flyspeck-run-wrapper.log" \
-    "$script_dir/Flyspeck/ubuntu/run.sh" \
-    "$workspace/Flyspeck" "$hol_dir" "$workspace/logs/flyspeck-run.log"
-fi
+echo "===== Start Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare, LightCake, and parallel 4CT ====="
+current_step="Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare, LightCake, and 4CT (Flyspeck still running in the background if started)"
 if $navier_stokes_ready; then
   start_parallel Navier_Stokes "$workspace/logs/navier-stokes-run-wrapper.log" \
     "$script_dir/navier-stokes/ubuntu/run.sh" \
@@ -337,6 +351,11 @@ if $catalan_is_irrational_ready; then
   start_parallel catalan-is-irrational "$workspace/logs/catalan-is-irrational-run-wrapper.log" \
     "$script_dir/catalan-is-irrational/ubuntu/run.sh" \
     "$workspace/catalan-is-irrational" "$hol_dir" "$workspace/logs/catalan-is-irrational-run.log"
+fi
+if $horned_sphere_ready; then
+  start_parallel Horned_Sphere "$workspace/logs/horned-sphere-run-wrapper.log" \
+    "$script_dir/horned-sphere/ubuntu/run.sh" \
+    "$workspace/Horned_Sphere" "$hol_dir" "$workspace/logs/horned-sphere-run.log"
 fi
 if $poincare_ready; then
   start_parallel Poincare "$workspace/logs/poincare-run-wrapper.log" \
@@ -385,6 +404,14 @@ if $catalan_is_irrational_ready; then
     "$script_dir/catalan-is-irrational/collect-results.py" \
     "$workspace/catalan-is-irrational" "$workspace/logs/catalan-is-irrational-run.log" \
     --hol-light-dir "$hol_dir" -o "$result_dir/catalan-is-irrational-results.json"
+fi
+if $horned_sphere_ready; then
+  collect_and_record \
+    "Horned_Sphere" \
+    "$workspace/logs/horned-sphere-collect.stdout.json" \
+    "$script_dir/horned-sphere/collect-results.py" \
+    "$workspace/Horned_Sphere" "$workspace/logs/horned-sphere-run.log" \
+    --hol-light-dir "$hol_dir" -o "$result_dir/horned-sphere-results.json"
 fi
 if $poincare_ready; then
   collect_and_record \
@@ -462,6 +489,7 @@ report_entries = [
     ("Flyspeck", "flyspeck-results.json"),
     ("Navier-Stokes", "navier-stokes-results.json"),
     ("Catalan's constant irrational", "catalan-is-irrational-results.json"),
+    ("Alexander's horned sphere (Horned_Sphere)", "horned-sphere-results.json"),
     ("Poincare conjecture", "poincare-results.json"),
     ("CakeML compiler correctness (LightCake)", "lightcake-results.json"),
     ("Four Colour Theorem", "4ct-results.json"),
@@ -503,6 +531,7 @@ manifest = {
         "Flyspeck": "https://github.com/hol-light-family/Flyspeck",
         "Navier-Stokes": "https://github.com/hol-light-family/Navier_Stokes",
         "catalan-is-irrational": "https://github.com/hol-light-family/catalan-is-irrational",
+        "Horned_Sphere": "https://github.com/hol-light-family/Horned_Sphere",
         "Poincare": "https://github.com/hol-light-family/Poincare",
         "LightCake": "https://github.com/hol-light-family/LightCake",
         "SquarePacking": "https://github.com/hol-light-family/SquarePacking",

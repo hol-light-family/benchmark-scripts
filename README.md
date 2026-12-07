@@ -10,7 +10,7 @@ optional. Replace the argument name with a value; do not type the brackets.
 
 ## Run the complete suite
 
-`run-all.sh` creates a workspace, runs every benchmark, writes the ten JSON
+`run-all.sh` creates a workspace, runs every benchmark, writes the eleven JSON
 reports and a manifest under the requested results directory, and prepends the
 run to `runs.json`:
 
@@ -31,8 +31,8 @@ The last two arguments default to `~/benchmark-results` and
   <HOL Light commit>
 ```
 
-s2n-bignum, Flyspeck, Navier_Stokes, catalan-is-irrational, Poincare,
-LightCake, and SquarePacking default to the latest commit (`HEAD`) of their default branches. The resolved commits are printed and recorded in
+s2n-bignum, Flyspeck, Navier_Stokes, catalan-is-irrational, Horned_Sphere,
+Poincare, LightCake, and SquarePacking default to the latest commit (`HEAD`) of their default branches. The resolved commits are printed and recorded in
 the result files. To pin specific revisions instead:
 
 ```bash
@@ -40,6 +40,7 @@ S2N_BIGNUM_COMMIT=<commit-ish> \
 FLYSPECK_COMMIT=<commit-ish> \
 NAVIER_STOKES_COMMIT=<commit-ish> \
 CATALAN_IS_IRRATIONAL_COMMIT=<commit-ish> \
+HORNED_SPHERE_COMMIT=<commit-ish> \
 POINCARE_COMMIT=<commit-ish> \
 LIGHTCAKE_COMMIT=<commit-ish> \
 SQUARE_PACKING_COMMIT=<commit-ish> \
@@ -47,9 +48,9 @@ SQUARE_PACKING_COMMIT=<commit-ish> \
 ```
 
 The script runs the major stages sequentially, except Flyspeck, Navier-Stokes,
-catalan-is-irrational, Poincare, LightCake, and parallel 4CT. Those six overlap
-because Flyspeck, Navier-Stokes, catalan-is-irrational, Poincare, and LightCake
-are single-core. SquarePacking runs alone after them, because its builds use
+catalan-is-irrational, Horned_Sphere, Poincare, LightCake, and parallel 4CT.
+Those seven overlap because Flyspeck, Navier-Stokes, catalan-is-irrational,
+Horned_Sphere, Poincare, and LightCake are single-core. SquarePacking runs alone after them, because its builds use
 every core. If a benchmark's clone, dependency install, run, or collection
 fails, the script records the failure, skips that benchmark's later steps, and
 continues with the others. It then indexes the run with the reports that exist,
@@ -138,6 +139,7 @@ in the workspace and collect its JSON report:
 | Four Colour Theorem | [`4CT/README.md`](4CT/README.md) |
 | Navier-Stokes | [`navier-stokes/README.md`](navier-stokes/README.md) |
 | Catalan's constant is irrational | [`catalan-is-irrational/README.md`](catalan-is-irrational/README.md) |
+| Alexander's horned sphere (Horned_Sphere) | [`horned-sphere/README.md`](horned-sphere/README.md) |
 | Poincare conjecture | [`poincare/README.md`](poincare/README.md) |
 | CakeML compiler correctness (LightCake) | [`lightcake/README.md`](lightcake/README.md) |
 | Square packing s(n) (SquarePacking) | [`square-packing/README.md`](square-packing/README.md) |
