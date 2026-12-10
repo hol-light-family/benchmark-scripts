@@ -82,7 +82,8 @@ for case_dir in $cases; do
   set +e
   (
     cd "$sp_root"
-    HOLLIGHT_DIR="$hol_light_dir" shared/build.sh "$case_dir/make.ml"
+    HOLLIGHT_DIR="$hol_light_dir" \
+      "$script_dir/../../common/peak-memory.sh" shared/build.sh "$case_dir/make.ml"
   ) >> "$log_file" 2>&1
   status=$?
   set -e

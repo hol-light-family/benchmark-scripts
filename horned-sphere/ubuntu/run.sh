@@ -48,7 +48,8 @@ export LINE_EDITOR=env
 mkdir -p "$(dirname "$log_file")"
 log_file=$(cd "$(dirname "$log_file")" && pwd)/$(basename "$log_file")
 command_file=$(mktemp)
-trap 'status=$?; rm -f "$command_file"; notify_exit "$status"' EXIT
+init_file=$(mktemp)
+trap 'status=$?; rm -f "$command_file" "$init_file"; notify_exit "$status"' EXIT
 
 # Stage markers are printed by a child `date` process because Unix is not
 # loaded in the HOL Light toplevel. Marker words are concatenated so the
@@ -68,6 +69,16 @@ loadt "check.ml";;
 horned_bench_stage "END";;
 EOF
 
+# hol.sh loads $HOL_ML_PATH at startup instead of hol.ml. It loads hol.ml and
+# then the commands above with #use, so that results are printed as they are
+# for input typed at the toplevel. Reading the commands from stdin instead
+# uses more memory. stdin is /dev/null, so the toplevel exits when they end.
+if ! grep -q HOL_ML_PATH "$hol_light_dir/hol.sh"; then
+  echo "$hol_light_dir/hol.sh does not support HOL_ML_PATH" >&2
+  exit 1
+fi
+printf '#use "hol.ml";;\n#use "%s";;\n' "$command_file" > "$init_file"
+
 start_unixtime=$(date +%s)
 {
   echo "Horned_Sphere root: $horned_root"
@@ -80,7 +91,8 @@ start_unixtime=$(date +%s)
 set +e
 (
   cd "$horned_root"
-  "$hol_light_dir/hol.sh" < "$command_file"
+  HOL_ML_PATH="$init_file" \
+    "$script_dir/../../common/peak-memory.sh" "$hol_light_dir/hol.sh" < /dev/null
 ) >> "$log_file" 2>&1
 hol_status=$?
 set -e

@@ -58,6 +58,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 from commit_info import resolve_commit  # noqa: E402
 from machine_info import collect_machine_info  # noqa: E402
+from peak_memory import peak_memory_info  # noqa: E402
 
 SUSPICIOUS_MARKER = re.compile(r"error:|exception:|error in included file", re.IGNORECASE)
 BENIGN_MARKER = re.compile(r"^### Error: skip", re.IGNORECASE)
@@ -245,6 +246,7 @@ def main() -> int:
         "total": len(results),
         "counts": counts,
         "total_elapsed_seconds": round(total_elapsed, 2),
+        **peak_memory_info(arch_dir / "HOLBENCH_PEAK_MEMORY"),
         "tests": results,
     }
 

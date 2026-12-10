@@ -78,4 +78,6 @@ else
   fi
 fi
 
-make -j"$num_cores" SHELL=bash -f holtest.mk all LOGDIR="$log_dir"
+PEAK_MEMORY_FILE="$log_dir/peak-memory.txt" \
+  "$script_dir/../../common/peak-memory.sh" \
+  make -j"$num_cores" SHELL=bash -f holtest.mk all LOGDIR="$log_dir"

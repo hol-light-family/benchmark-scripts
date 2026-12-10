@@ -67,7 +67,8 @@ start_unixtime=$(date +%s)
 } > "$log_file"
 
 set +e
-make -C "$fourct_dir" \
+"$script_dir/../../common/peak-memory.sh" \
+  make -C "$fourct_dir" \
   HOL="$hol_light_dir/hol.sh" \
   PARALLEL=yes \
   run-bytecode-parallel >> "$log_file" 2>&1

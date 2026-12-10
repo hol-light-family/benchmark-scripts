@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 from commit_info import resolve_commit  # noqa: E402
 from machine_info import collect_machine_info  # noqa: E402
+from peak_memory import peak_memory_info  # noqa: E402
 
 TIME_LINE = re.compile(
     r"^Running time:\s*(?P<elapsed>\d+(?:\.\d+)?)\s*sec,\s*"
@@ -150,6 +151,7 @@ def main() -> int:
         "total": len(tests),
         "counts": counts,
         "total_elapsed_seconds": timing["elapsed_seconds"] or 0,
+        **peak_memory_info(log_file),
         "start_unixtime": timing["start_unixtime"],
         "end_unixtime": timing["end_unixtime"],
         "tests": tests,

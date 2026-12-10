@@ -155,7 +155,16 @@ Every report includes:
 - pass/fail/skip/missing counts,
 - per-test timing and log paths,
 - the applicable HOL Light and project commit hashes, and
-- shared machine metadata: architecture, CPU model, online cores, and memory.
+- shared machine metadata: architecture, CPU model, online cores, and memory, and
+- `peak_memory_bytes`, `peak_memory_gib` and `peak_memory_method`: the peak
+  memory of the benchmark run, or null if it was not measured.
+
+Each `run.sh` runs its main command through `common/peak-memory.sh`. It uses
+the cgroup v2 `memory.peak` of a transient systemd user scope, which covers the
+whole process tree. Without cgroup v2 and a systemd user session it falls back
+to GNU time's maximum resident set size, which covers only the largest single
+process (`peak_memory_method` is `max-rss`). Set `PEAK_MEMORY_DISABLE=1` to skip
+measurement.
 
 The run manifest also records the OCaml compiler version used by the workspace.
 

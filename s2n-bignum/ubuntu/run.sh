@@ -86,14 +86,19 @@ cd "$s2n_dir/$arch"
 # off by an interrupted run.
 completion_marker="$s2n_dir/$arch/HOLBENCH_MAKE_FINISHED"
 rm -f "$completion_marker"
+# Peak memory of the make phases, read by collect-results.py.
+export PEAK_MEMORY_FILE="$s2n_dir/$arch/HOLBENCH_PEAK_MEMORY"
+rm -f "$PEAK_MEMORY_FILE"
 
 # Build the proof binaries first (lighter), then run the proofs
 # (heavy, memory-capped). Tutorials are excluded. -k keeps going past a
 # failing proof so that one broken proof does not stop every other proof
 # from being built and run; failures are reported at the end.
 make_status=0
-make -k -j"$build_cores" HOLDIR="$HOLDIR" build_proofs || make_status=$?
-make -k -j"$run_cores"   HOLDIR="$HOLDIR" proofs || make_status=$?
+"$script_dir/../../common/peak-memory.sh" \
+  make -k -j"$build_cores" HOLDIR="$HOLDIR" build_proofs || make_status=$?
+"$script_dir/../../common/peak-memory.sh" \
+  make -k -j"$run_cores"   HOLDIR="$HOLDIR" proofs || make_status=$?
 touch "$completion_marker"
 
 cd "$s2n_dir"

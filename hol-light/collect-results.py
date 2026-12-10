@@ -57,6 +57,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 from commit_info import resolve_commit  # noqa: E402
 from machine_info import collect_machine_info  # noqa: E402
+from peak_memory import peak_memory_info  # noqa: E402
 
 SKIP_MARKER = re.compile(r"^### Error: skip", re.MULTILINE)
 FAIL_MARKER = re.compile(r"^Error in included file", re.MULTILINE)
@@ -270,6 +271,7 @@ def main() -> int:
         "total": len(results),
         "counts": counts,
         "total_elapsed_seconds": round(total_elapsed, 2),
+        **peak_memory_info(log_dir / "peak-memory.txt"),
         "tests": results,
     }
 
