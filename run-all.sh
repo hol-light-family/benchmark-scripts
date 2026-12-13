@@ -72,6 +72,13 @@ for command in git python3; do
   fi
 done
 
+if "$script_dir/common/peak-memory.sh" --check; then
+  echo "Memory usage measurement: enabled (systemd-run --user --scope)"
+else
+  echo "Memory usage measurement: disabled (systemd-run --user --scope is not available;" \
+    "the results will have no memory figures)"
+fi
+
 scripts_commit=$(git -C "$script_dir" rev-parse HEAD)
 if git -C "$script_dir" diff --quiet --ignore-submodules -- \
    && git -C "$script_dir" diff --cached --quiet --ignore-submodules -- \
@@ -162,6 +169,43 @@ if [ -z "$hol_light_version" ]; then
 fi
 run_id="$start_date-$hol_commit"
 
+# Whether the HOL Light commit is on the default branch of its repository
+# (true, false, or unknown if GitHub cannot be asked). The result pages leave
+# out official runs of commits that are not on it, such as a feature branch.
+# Set GITHUB_TOKEN to raise GitHub's API rate limit.
+on_main_branch=$(python3 - "$hol_repo_url" "$hol_commit" <<'PY'
+import json
+import os
+import re
+import sys
+import urllib.request
+
+url, commit = sys.argv[1:3]
+try:
+    match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url)
+    if not match:
+        raise ValueError(url)
+    headers = {"Accept": "application/vnd.github+json"}
+    if os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
+
+    def get(path):
+        request = urllib.request.Request(
+            f"https://api.github.com/repos/{match.group(1)}{path}", headers=headers)
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)
+
+    default_branch = get("")["default_branch"]
+    # "identical" or "behind": the commit is the branch tip or an ancestor.
+    status = get(f"/compare/{default_branch}...{commit}")["status"]
+    print("true" if status in ("identical", "behind") else "false")
+except Exception as error:
+    print(f"Could not tell whether {commit} is on the default branch: {error}",
+          file=sys.stderr)
+    print("unknown")
+PY
+)
+
 if [ -e "$results_root/$run_id" ]; then
   echo "Result directory already exists: $results_root/$run_id" >&2
   echo "The fresh workspace was left at: $workspace" >&2
@@ -178,6 +222,7 @@ echo "HOL Light: $hol_commit"
 echo "OCaml:     $ocaml_version"
 echo "Version:   ${hol_light_version:-unknown}"
 echo "Scripts:   $scripts_commit (dirty=$scripts_dirty)"
+echo "On main branch: $on_main_branch"
 
 # setup_step <label> <log file> <command...>: run a clone or dependency step
 # with its output in <log file>. On failure, record it, show the end of the
@@ -468,6 +513,7 @@ export RUN_ALL_HOL_COMMIT="$hol_commit"
 export RUN_ALL_OCAML_VERSION="$ocaml_version"
 export RUN_ALL_HOL_VERSION="$hol_light_version"
 export RUN_ALL_HOL_REPO="$hol_repo_url"
+export RUN_ALL_ON_MAIN_BRANCH="$on_main_branch"
 export RUN_ALL_SCRIPTS_COMMIT="$scripts_commit"
 export RUN_ALL_SCRIPTS_DIRTY="$scripts_dirty"
 RUN_ALL_FAILURES=$(printf '%s\n' "${failures[@]}")
@@ -515,11 +561,17 @@ match = re.search(r"github\.com/([^/]+)/", hol_repository)
 owner = match.group(1) if match else "custom"
 hol_label = "HOL Light" if owner == "jrh13" else f"HOL Light ({owner})"
 
+on_main = os.environ.get("RUN_ALL_ON_MAIN_BRANCH")
+# Only a known answer is recorded. The history page leaves out runs marked
+# false; a run without the field is shown.
+main_field = {"on_main_branch": on_main == "true"} if on_main in ("true", "false") else {}
+
 manifest = {
     "id": run_id,
     "date": os.environ["RUN_ALL_DATE"],
     "hol_light_label": hol_label,
     "hol_light_commit": os.environ["RUN_ALL_HOL_COMMIT"],
+    **main_field,
     "ocaml_version": os.environ["RUN_ALL_OCAML_VERSION"],
     **({"hol_light_version": os.environ["RUN_ALL_HOL_VERSION"]}
        if os.environ.get("RUN_ALL_HOL_VERSION") else {}),
@@ -549,6 +601,7 @@ entry = {
     "date": manifest["date"],
     "hol_light_label": hol_label,
     "hol_light_commit": manifest["hol_light_commit"],
+    **main_field,
     "ocaml_version": manifest["ocaml_version"],
     "benchmark_scripts_commit": manifest["benchmark_scripts_commit"],
     "manifest": f"{run_id}/manifest.json",

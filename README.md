@@ -157,14 +157,15 @@ Every report includes:
 - the applicable HOL Light and project commit hashes, and
 - shared machine metadata: architecture, CPU model, online cores, and memory, and
 - `peak_memory_bytes`, `peak_memory_gib` and `peak_memory_method`: the peak
-  memory of the benchmark run, or null if it was not measured.
+  memory of the benchmark run. The fields are absent when it was not measured.
 
 Each `run.sh` runs its main command through `common/peak-memory.sh`. It uses
-the cgroup v2 `memory.peak` of a transient systemd user scope, which covers the
-whole process tree. Without cgroup v2 and a systemd user session it falls back
-to GNU time's maximum resident set size, which covers only the largest single
-process (`peak_memory_method` is `max-rss`). Set `PEAK_MEMORY_DISABLE=1` to skip
-measurement.
+the cgroup v2 `memory.peak` of a transient `systemd-run --user --scope`, which
+covers the whole process tree. There is no fallback: without cgroup v2 and a
+systemd user session (for a cron job, set `XDG_RUNTIME_DIR` and
+`DBUS_SESSION_BUS_ADDRESS`) the command runs unmeasured. `run-all.sh` says at
+the start whether measurement is enabled, and `common/peak-memory.sh --check`
+tests it. Set `PEAK_MEMORY_DISABLE=1` to skip measurement.
 
 The run manifest also records the OCaml compiler version used by the workspace.
 

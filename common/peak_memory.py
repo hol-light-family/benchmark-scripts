@@ -13,15 +13,15 @@ import re
 from pathlib import Path
 
 PEAK_LINE = re.compile(
-    r"^PEAK_MEMORY_BYTES (\d+) \((cgroup|max-rss)\)$", re.MULTILINE
+    r"^PEAK_MEMORY_BYTES (\d+) \((cgroup)\)$", re.MULTILINE
 )
 
 
 def peak_memory_info(*paths) -> dict:
     """Return the report fields for the largest peak found in the given files.
 
-    Missing or unreadable files are skipped. When no measurement exists, every
-    field is null so that consumers can tell "not measured" from zero.
+    Missing or unreadable files are skipped. When no measurement exists, the dict is
+    empty, so the report has no memory fields.
     """
     best = None
     for path in paths:
@@ -34,11 +34,7 @@ def peak_memory_info(*paths) -> dict:
             if best is None or value[0] > best[0]:
                 best = value
     if best is None:
-        return {
-            "peak_memory_bytes": None,
-            "peak_memory_gib": None,
-            "peak_memory_method": None,
-        }
+        return {}
     return {
         "peak_memory_bytes": best[0],
         "peak_memory_gib": round(best[0] / 1024**3, 2),
