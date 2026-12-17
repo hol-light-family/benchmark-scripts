@@ -10,7 +10,7 @@ optional. Replace the argument name with a value; do not type the brackets.
 
 ## Run the complete suite
 
-`run-all.sh` creates a workspace, runs every benchmark, writes the eleven JSON
+`run-all.sh` creates a workspace, runs every benchmark, writes the twelve JSON
 reports and a manifest under the requested results directory, and prepends the
 run to `runs.json`:
 
@@ -31,13 +31,14 @@ The last two arguments default to `~/benchmark-results` and
   <HOL Light commit>
 ```
 
-s2n-bignum, Flyspeck, Navier_Stokes, catalan-is-irrational, Horned_Sphere,
+s2n-bignum, Flyspeck, Fermat, Navier_Stokes, catalan-is-irrational, Horned_Sphere,
 Poincare, LightCake, and SquarePacking default to the latest commit (`HEAD`) of their default branches. The resolved commits are printed and recorded in
 the result files. To pin specific revisions instead:
 
 ```bash
 S2N_BIGNUM_COMMIT=<commit-ish> \
 FLYSPECK_COMMIT=<commit-ish> \
+FERMAT_COMMIT=<commit-ish> \
 NAVIER_STOKES_COMMIT=<commit-ish> \
 CATALAN_IS_IRRATIONAL_COMMIT=<commit-ish> \
 HORNED_SPHERE_COMMIT=<commit-ish> \
@@ -47,10 +48,11 @@ SQUARE_PACKING_COMMIT=<commit-ish> \
   ./run-all.sh <HOL Light repo URL> <commit-ish>
 ```
 
-The script runs the major stages sequentially, except Flyspeck, Navier-Stokes,
-catalan-is-irrational, Horned_Sphere, Poincare, LightCake, and parallel 4CT.
-Those seven overlap because Flyspeck, Navier-Stokes, catalan-is-irrational,
-Horned_Sphere, Poincare, and LightCake are single-core. SquarePacking runs alone after them, because its builds use
+The script runs the major stages sequentially, except Fermat, Flyspeck,
+Navier-Stokes, catalan-is-irrational, Horned_Sphere, Poincare, LightCake, and
+parallel 4CT. Fermat and Flyspeck (about four hours each) start first, before
+holtest. Those eight overlap because Fermat, Flyspeck, Navier-Stokes,
+catalan-is-irrational, Horned_Sphere, Poincare, and LightCake are single-core. SquarePacking runs alone after them, because its builds use
 every core. If a benchmark's clone, dependency install, run, or collection
 fails, the script records the failure, skips that benchmark's later steps, and
 continues with the others. It then indexes the run with the reports that exist,
@@ -58,6 +60,33 @@ lists the failed steps and missing reports in the manifest's `notes`, and exits
 nonzero. The final e-mail lists the failed steps, and the step that was running
 if the script stopped early.
 It refuses to overwrite an existing result directory.
+
+## Add one benchmark to an existing run
+
+`add-benchmark.sh` runs a single benchmark for a run that is already under
+`benchmark-results` and adds its report to that run's `manifest.json`. Use it
+for a benchmark that was added after the run, or one that failed in it:
+
+```bash
+./add-benchmark.sh \
+  <benchmark> \
+  <run id> \
+  [benchmark-results dir] \
+  [runs parent output dir]
+```
+
+`<benchmark>` is `fermat`, `flyspeck`, `navier-stokes`,
+`catalan-is-irrational`, `horned-sphere`, `poincare`, or `lightcake`.
+`<run id>` is the run's directory name, for example
+`2026-12-13-18bf208633d206f69a63d7691630ed5ade0626fb`. The script builds a
+fresh HOL Light workspace at the run's commit (from the manifest), runs the
+benchmark at the latest commit of its default branch (or its `<NAME>_COMMIT`
+variable), writes `<run id>/<benchmark>-results.json`, and updates the
+manifest: the report is listed, the benchmark's repository is recorded, the
+benchmark leaves the "No report for" note, and an `added_reports` entry records
+the benchmark-scripts commit. `runs.json` does not change. It refuses to
+replace an existing report. The holscript poller runs it for a `holbench` mail
+with the benchmark name and run id on lines 3 and 4.
 
 ## E-mail notifications
 
@@ -136,6 +165,7 @@ in the workspace and collect its JSON report:
 | HOL Light holtest | [`hol-light/README.md`](hol-light/README.md) |
 | s2n-bignum (ARM and x86) | [`s2n-bignum/README.md`](s2n-bignum/README.md) |
 | Flyspeck | [`Flyspeck/README.md`](Flyspeck/README.md) |
+| Fermat's Last Theorem (Fermat) | [`fermat/README.md`](fermat/README.md) |
 | Four Colour Theorem | [`4CT/README.md`](4CT/README.md) |
 | Navier-Stokes | [`navier-stokes/README.md`](navier-stokes/README.md) |
 | Catalan's constant is irrational | [`catalan-is-irrational/README.md`](catalan-is-irrational/README.md) |

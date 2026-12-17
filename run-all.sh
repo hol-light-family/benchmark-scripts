@@ -3,7 +3,7 @@
 #            [runs output dir path]
 #
 # Creates a fresh HOL Light workspace, runs holtest, s2n-bignum ARM and x86,
-# Flyspeck, Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare,
+# Fermat, Flyspeck, Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare,
 # LightCake, parallel 4CT, and SquarePacking, writes all result JSON files to a dated
 # directory under benchmark-results, and prepends the run to runs.json.
 #
@@ -12,9 +12,9 @@
 # indexed with the reports that exist, the failures are listed in the
 # manifest's notes, and the script exits nonzero.
 #
-# s2n-bignum, Flyspeck, Navier_Stokes, catalan-is-irrational, Horned_Sphere,
+# s2n-bignum, Flyspeck, Fermat, Navier_Stokes, catalan-is-irrational, Horned_Sphere,
 # Poincare, LightCake, and SquarePacking default to the latest commit (HEAD) of their
-# default branches. Set S2N_BIGNUM_COMMIT, FLYSPECK_COMMIT,
+# default branches. Set S2N_BIGNUM_COMMIT, FLYSPECK_COMMIT, FERMAT_COMMIT,
 # NAVIER_STOKES_COMMIT, CATALAN_IS_IRRATIONAL_COMMIT, HORNED_SPHERE_COMMIT,
 # POINCARE_COMMIT,
 # LIGHTCAKE_COMMIT, or SQUARE_PACKING_COMMIT to pin a specific commit-ish
@@ -48,6 +48,8 @@ s2n_repo_url=${S2N_BIGNUM_REPO_URL:-https://github.com/awslabs/s2n-bignum.git}
 s2n_commit=${S2N_BIGNUM_COMMIT:-HEAD}
 flyspeck_repo_url=${FLYSPECK_REPO_URL:-https://github.com/hol-light-family/Flyspeck.git}
 flyspeck_commit=${FLYSPECK_COMMIT:-HEAD}
+fermat_repo_url=${FERMAT_REPO_URL:-https://github.com/hol-light-family/Fermat.git}
+fermat_commit=${FERMAT_COMMIT:-HEAD}
 navier_stokes_repo_url=${NAVIER_STOKES_REPO_URL:-https://github.com/hol-light-family/Navier_Stokes.git}
 navier_stokes_commit=${NAVIER_STOKES_COMMIT:-HEAD}
 catalan_is_irrational_repo_url=${CATALAN_IS_IRRATIONAL_REPO_URL:-https://github.com/hol-light-family/catalan-is-irrational.git}
@@ -272,9 +274,10 @@ collect_and_record() {
   fi
 }
 
-# Flyspeck is the longest benchmark (about 4 hours) and is single-core, so it
-# is started in the background here and runs alongside holtest and s2n-bignum.
-# It is waited for with the other background benchmarks further down.
+# Fermat and Flyspeck are the longest benchmarks (about 4 hours each) and are
+# single-core, so they are started first, in the background, and run alongside
+# holtest and s2n-bignum. They are waited for with the other background
+# benchmarks further down.
 parallel_labels=()
 parallel_pids=()
 # start_parallel <label> <wrapper log> <command...>
@@ -299,6 +302,16 @@ clone_benchmark() {
   fi
   return 1
 }
+
+fermat_ready=false
+clone_benchmark Fermat fermat Fermat \
+  "$fermat_repo_url" "$fermat_commit" Fermat FERMAT_COMMIT \
+  && fermat_ready=true
+if $fermat_ready; then
+  start_parallel Fermat "$workspace/logs/fermat-run-wrapper.log" \
+    "$script_dir/fermat/ubuntu/run.sh" \
+    "$workspace/Fermat" "$hol_dir" "$workspace/logs/fermat-run.log"
+fi
 
 flyspeck_ready=false
 clone_benchmark Flyspeck flyspeck Flyspeck \
@@ -353,9 +366,9 @@ if setup_step "s2n-bignum clone" "$workspace/logs/s2n-clone.log" \
 fi
 
 # Navier_Stokes, catalan-is-irrational, Poincare, LightCake, and 4CT run
-# together here, and Flyspeck (started before holtest) is still running with
-# them if it has not finished. They can safely overlap: Flyspeck's full
-# sequence and the Navier_Stokes,
+# together here, and Fermat and Flyspeck (started before holtest) are still
+# running with them if they have not finished. They can safely overlap: Flyspeck's full
+# sequence, Fermat's load, and the Navier_Stokes,
 # catalan-is-irrational, Poincare, and LightCake sessions are single-core (Navier_Stokes
 # peaks at about 8 GB, Poincare at about 18 GB), while 4CT uses OCaml domains
 # and the run script enforces its own limit.
@@ -386,7 +399,7 @@ clone_benchmark LightCake lightcake lightcake \
 
 echo
 echo "===== Start Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare, LightCake, and parallel 4CT ====="
-current_step="Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare, LightCake, and 4CT (Flyspeck still running in the background if started)"
+current_step="Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare, LightCake, and 4CT (Fermat and Flyspeck still running in the background if started)"
 if $navier_stokes_ready; then
   start_parallel Navier_Stokes "$workspace/logs/navier-stokes-run-wrapper.log" \
     "$script_dir/navier-stokes/ubuntu/run.sh" \
@@ -426,6 +439,14 @@ for i in "${!parallel_pids[@]}"; do
 done
 
 # Collect these now, so that a SquarePacking problem cannot lose them.
+if $fermat_ready; then
+  collect_and_record \
+    "Fermat" \
+    "$workspace/logs/fermat-collect.stdout.json" \
+    "$script_dir/fermat/collect-results.py" \
+    "$workspace/Fermat" "$workspace/logs/fermat-run.log" \
+    --hol-light-dir "$hol_dir" -o "$result_dir/fermat-results.json"
+fi
 if $flyspeck_ready; then
   collect_and_record \
     "Flyspeck" \
@@ -533,6 +554,7 @@ report_entries = [
     ("s2n-bignum ARM", "s2n-bignum-arm-results.json"),
     ("s2n-bignum x86", "s2n-bignum-x86-results.json"),
     ("Flyspeck", "flyspeck-results.json"),
+    ("Fermat's Last Theorem (Fermat)", "fermat-results.json"),
     ("Navier-Stokes", "navier-stokes-results.json"),
     ("Catalan's constant irrational", "catalan-is-irrational-results.json"),
     ("Alexander's horned sphere (Horned_Sphere)", "horned-sphere-results.json"),
@@ -581,6 +603,7 @@ manifest = {
         "HOL Light": hol_repository,
         "s2n-bignum": "https://github.com/awslabs/s2n-bignum",
         "Flyspeck": "https://github.com/hol-light-family/Flyspeck",
+        "Fermat": "https://github.com/hol-light-family/Fermat",
         "Navier-Stokes": "https://github.com/hol-light-family/Navier_Stokes",
         "catalan-is-irrational": "https://github.com/hol-light-family/catalan-is-irrational",
         "Horned_Sphere": "https://github.com/hol-light-family/Horned_Sphere",
