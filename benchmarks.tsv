@@ -1,0 +1,36 @@
+# The benchmarks of run-all.sh, in the order of the reports in a run's manifest.
+# Fields are separated by tabs; "-" means none. The first row is the header.
+# This file is the one list of benchmarks: run-all.sh, run-one-benchmark.sh and
+# the holscript poller read it (through common/benchmarks.sh and
+# common/benchmarks.py). To add a benchmark, add a row, its directory (with
+# ubuntu/clone-repo.sh, ubuntu/run.sh and collect-results.py) and an entry in
+# benchmark-results/benchmarks-registry.js.
+#
+# name          benchmark name; also the stem of its log and report files
+#               (<name>-run.log, <name>-results.json)
+# report_label  the report's label in the manifest (and on the results page)
+# scripts_dir   the benchmark's directory in this repository
+# checkout      directory of its clone in the workspace
+# commit_file   file in the checkout that records the cloned commit
+# repo_key      its key in the manifest's "repositories"
+# env_prefix    <env_prefix>_REPO_URL and <env_prefix>_COMMIT override the
+#               default repository and the commit (HEAD)
+# repo_url      default repository
+# phase         when run-all.sh runs it: early (in the background from the
+#               start, before holtest), main (in sequence), parallel (together,
+#               after s2n-bignum), alone (last, with every core)
+# run_one       yes if run-one-benchmark.sh can run it: its run.sh and
+#               collect-results.py take <checkout> <hol-light dir> <log>
+name	report_label	scripts_dir	checkout	commit_file	repo_key	env_prefix	repo_url	phase	run_one
+hol-light	HOL Light	hol-light	-	-	-	-	-	main	no
+s2n-bignum-arm	s2n-bignum ARM	s2n-bignum	s2n-bignum	S2N_BIGNUM_COMMIT	s2n-bignum	S2N_BIGNUM	https://github.com/awslabs/s2n-bignum.git	main	no
+s2n-bignum-x86	s2n-bignum x86	s2n-bignum	s2n-bignum	S2N_BIGNUM_COMMIT	s2n-bignum	S2N_BIGNUM	https://github.com/awslabs/s2n-bignum.git	main	no
+fermat	Fermat's Last Theorem (Fermat)	fermat	Fermat	FERMAT_COMMIT	Fermat	FERMAT	https://github.com/hol-light-family/Fermat.git	early	yes
+flyspeck	Flyspeck	Flyspeck	Flyspeck	FLYSPECK_COMMIT	Flyspeck	FLYSPECK	https://github.com/hol-light-family/Flyspeck.git	early	yes
+navier-stokes	Navier-Stokes	navier-stokes	Navier_Stokes	NAVIER_STOKES_COMMIT	Navier-Stokes	NAVIER_STOKES	https://github.com/hol-light-family/Navier_Stokes.git	parallel	yes
+catalan-is-irrational	Catalan's constant irrational	catalan-is-irrational	catalan-is-irrational	CATALAN_IS_IRRATIONAL_COMMIT	catalan-is-irrational	CATALAN_IS_IRRATIONAL	https://github.com/hol-light-family/catalan-is-irrational.git	parallel	yes
+horned-sphere	Alexander's horned sphere (Horned_Sphere)	horned-sphere	Horned_Sphere	HORNED_SPHERE_COMMIT	Horned_Sphere	HORNED_SPHERE	https://github.com/hol-light-family/Horned_Sphere.git	parallel	yes
+poincare	Poincare conjecture	poincare	Poincare	POINCARE_COMMIT	Poincare	POINCARE	https://github.com/hol-light-family/Poincare.git	parallel	yes
+lightcake	CakeML compiler correctness (LightCake)	lightcake	LightCake	LIGHTCAKE_COMMIT	LightCake	LIGHTCAKE	https://github.com/hol-light-family/LightCake.git	parallel	yes
+4ct	Four Colour Theorem	4CT	-	-	-	-	-	parallel	no
+square-packing	Square packing s(n) (SquarePacking)	square-packing	SquarePacking	SQUARE_PACKING_COMMIT	SquarePacking	SQUARE_PACKING	https://github.com/hol-light-family/SquarePacking.git	alone	no

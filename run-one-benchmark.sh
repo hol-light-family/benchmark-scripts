@@ -1,5 +1,5 @@
 #!/bin/bash
-# add-benchmark.sh <benchmark> <run id> [benchmark-results dir] [runs output dir path]
+# run-one-benchmark.sh <benchmark> <run id> [benchmark-results dir] [runs output dir path]
 #
 # Runs ONE benchmark for an existing run under benchmark-results and adds its
 # report to that run, without repeating the rest of run-all.sh. This is for a
@@ -15,12 +15,12 @@
 # updated: the report is added, the benchmark's repository is recorded, and the
 # benchmark is removed from the "No report for" note. runs.json needs no change.
 #
-# <benchmark> is one of: fermat, flyspeck, navier-stokes, catalan-is-irrational,
-# horned-sphere, poincare, lightcake. The other benchmarks (holtest,
-# s2n-bignum, 4CT, SquarePacking) are not supported here.
+# <benchmark> is a name in benchmarks.tsv whose run_one field is yes (fermat,
+# flyspeck, navier-stokes, catalan-is-irrational, horned-sphere, poincare,
+# lightcake). The other benchmarks are not supported here.
 #
 # The script refuses to replace a report that already exists. Set
-# <NAME>_COMMIT and <NAME>_REPO_URL (for example FERMAT_COMMIT) to pin a
+# <PREFIX>_COMMIT and <PREFIX>_REPO_URL (for example FERMAT_COMMIT) to pin a
 # benchmark's revision or repository, as for run-all.sh.
 #
 # If the benchmark's run fails but its report was written, the report is still
@@ -31,14 +31,14 @@ set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$script_dir/common/notify.sh"
+source "$script_dir/common/benchmarks.sh"
 add_log=${NOTIFY_LOG:-}
 unset NOTIFY_LOG
 
 if [ "$#" -lt 2 ] || [ "$#" -gt 4 ]; then
-  echo "add-benchmark.sh <benchmark> <run id> [benchmark-results dir]" >&2
+  echo "run-one-benchmark.sh <benchmark> <run id> [benchmark-results dir]" >&2
   echo "                 [runs output dir path]" >&2
-  echo "benchmarks: fermat flyspeck navier-stokes catalan-is-irrational" >&2
-  echo "            horned-sphere poincare lightcake" >&2
+  echo "benchmarks: see benchmarks.tsv (run_one = yes)" >&2
   exit 1
 fi
 
@@ -47,53 +47,20 @@ run_id=$2
 results_root=${3:-"$HOME/benchmark-results"}
 runs_parent=${4:-"$HOME/holbench-runs"}
 
-# Per benchmark: label (as in run-all.sh's report list), report file, the
-# directory of its scripts, its checkout directory, the name of its commit
-# marker file, the key in manifest.repositories, and the default repository.
-case "$benchmark" in
-  fermat)
-    label="Fermat's Last Theorem (Fermat)"; report=fermat-results.json
-    scripts=fermat; checkout=Fermat; marker=FERMAT_COMMIT; repo_key=Fermat
-    var=FERMAT; repo_url=https://github.com/hol-light-family/Fermat.git ;;
-  flyspeck)
-    label="Flyspeck"; report=flyspeck-results.json
-    scripts=Flyspeck; checkout=Flyspeck; marker=FLYSPECK_COMMIT; repo_key=Flyspeck
-    var=FLYSPECK; repo_url=https://github.com/hol-light-family/Flyspeck.git ;;
-  navier-stokes)
-    label="Navier-Stokes"; report=navier-stokes-results.json
-    scripts=navier-stokes; checkout=Navier_Stokes; marker=NAVIER_STOKES_COMMIT
-    repo_key=Navier-Stokes; var=NAVIER_STOKES
-    repo_url=https://github.com/hol-light-family/Navier_Stokes.git ;;
-  catalan-is-irrational)
-    label="Catalan's constant irrational"; report=catalan-is-irrational-results.json
-    scripts=catalan-is-irrational; checkout=catalan-is-irrational
-    marker=CATALAN_IS_IRRATIONAL_COMMIT; repo_key=catalan-is-irrational
-    var=CATALAN_IS_IRRATIONAL
-    repo_url=https://github.com/hol-light-family/catalan-is-irrational.git ;;
-  horned-sphere)
-    label="Alexander's horned sphere (Horned_Sphere)"; report=horned-sphere-results.json
-    scripts=horned-sphere; checkout=Horned_Sphere; marker=HORNED_SPHERE_COMMIT
-    repo_key=Horned_Sphere; var=HORNED_SPHERE
-    repo_url=https://github.com/hol-light-family/Horned_Sphere.git ;;
-  poincare)
-    label="Poincare conjecture"; report=poincare-results.json
-    scripts=poincare; checkout=Poincare; marker=POINCARE_COMMIT
-    repo_key=Poincare; var=POINCARE
-    repo_url=https://github.com/hol-light-family/Poincare.git ;;
-  lightcake)
-    label="CakeML compiler correctness (LightCake)"; report=lightcake-results.json
-    scripts=lightcake; checkout=LightCake; marker=LIGHTCAKE_COMMIT
-    repo_key=LightCake; var=LIGHTCAKE
-    repo_url=https://github.com/hol-light-family/LightCake.git ;;
-  *)
-    echo "Unsupported benchmark: $1" >&2
-    echo "Supported: fermat flyspeck navier-stokes catalan-is-irrational horned-sphere poincare lightcake" >&2
-    exit 1 ;;
-esac
-repo_url_var=${var}_REPO_URL
-commit_var=${var}_COMMIT
-repo_url=${!repo_url_var:-$repo_url}
-bench_commit=${!commit_var:-HEAD}
+# The benchmark's fields come from benchmarks.tsv.
+if ! bm_exists "$benchmark" || [ "$(bm_get "$benchmark" run_one)" != yes ]; then
+  echo "Unsupported benchmark: $1" >&2
+  echo "Supported: $(for n in $(bm_names); do [ "$(bm_get "$n" run_one)" = yes ] && printf '%s ' "$n"; done)" >&2
+  exit 1
+fi
+label=$(bm_get "$benchmark" report_label)
+report=$(bm_report_file "$benchmark")
+scripts=$(bm_get "$benchmark" scripts_dir)
+checkout=$(bm_get "$benchmark" checkout)
+marker=$(bm_get "$benchmark" commit_file)
+repo_key=$(bm_get "$benchmark" repo_key)
+repo_url=$(bm_repo_url "$benchmark")
+bench_commit=$(bm_commit "$benchmark")
 
 # The run id becomes a path and a git pathspec; accept only the run-all.sh form.
 if ! [[ "$run_id" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{40}$ ]]; then
@@ -145,7 +112,7 @@ on_exit() {
   set +e
   local text=
   if [ "$status" -ne 0 ] && [ "$finished" != true ]; then
-    text+="add-benchmark.sh stopped early"$'\n'
+    text+="run-one-benchmark.sh stopped early"$'\n'
   fi
   text+="Benchmark: $benchmark"$'\n'"Run: $run_id"$'\n'
   [ -n "$workspace" ] && text+="Logs: $workspace/logs"$'\n'
@@ -153,7 +120,7 @@ on_exit() {
   NOTIFY_SUMMARY=$text
   notify_exit "$status"
 }
-notify_on_exit "add-benchmark.sh $benchmark $run_id" "$add_log"
+notify_on_exit "run-one-benchmark.sh $benchmark $run_id" "$add_log"
 trap 'on_exit "$?"' EXIT
 
 echo "===== Create HOL Light workspace ====="

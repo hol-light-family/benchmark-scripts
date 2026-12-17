@@ -8,16 +8,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
+from collect_common import parse_overall_timing  # noqa: E402
 from commit_info import resolve_commit  # noqa: E402
 from machine_info import collect_machine_info  # noqa: E402
 from peak_memory import peak_memory_info  # noqa: E402
 
-TIME_LINE = re.compile(
-    r"^Running time:\s*(?P<elapsed>\d+(?:\.\d+)?)\s*sec,\s*"
-    r"Start unixtime:\s*(?P<start>\d+(?:\.\d+)?)\s*,\s*"
-    r"End unixtime:\s*(?P<end>\d+(?:\.\d+)?)\s*$",
-    re.MULTILINE,
-)
 START_LINE = re.compile(r"^SQUARE_STAGE_START (?P<case>n\d+) (?P<time>\d+)\s*$", re.MULTILINE)
 END_LINE = re.compile(
     r"^SQUARE_STAGE_END (?P<case>n\d+) (?P<time>\d+) status (?P<status>\d+)\s*$", re.MULTILINE
@@ -29,19 +24,6 @@ VALUES = {
     "n12": "&4",
 }
 CASES = ["n5", "n10", "n12"]
-
-
-def parse_overall_timing(log_text: str) -> dict:
-    match = None
-    for candidate in TIME_LINE.finditer(log_text):
-        match = candidate
-    if match is None:
-        return {"elapsed_seconds": None, "start_unixtime": None, "end_unixtime": None}
-    return {
-        "elapsed_seconds": float(match.group("elapsed")),
-        "start_unixtime": float(match.group("start")),
-        "end_unixtime": float(match.group("end")),
-    }
 
 
 def evaluate(case: str, log_text: str, root: Path) -> dict:

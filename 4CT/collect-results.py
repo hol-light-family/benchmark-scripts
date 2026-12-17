@@ -8,47 +8,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
+from collect_common import is_failed, parse_overall_timing as parse_timing  # noqa: E402
 from commit_info import resolve_commit  # noqa: E402
 from machine_info import collect_machine_info  # noqa: E402
 from peak_memory import peak_memory_info  # noqa: E402
 
-SUSPICIOUS_MARKER = re.compile(
-    r"error:|exception:|error in included file", re.IGNORECASE
-)
-BENIGN_MARKER = re.compile(r"^### Error: skip", re.IGNORECASE)
-TIME_LINE = re.compile(
-    r"^Running time:\s*(?P<elapsed>\d+(?:\.\d+)?)\s*sec,\s*"
-    r"Start unixtime:\s*(?P<start>\d+(?:\.\d+)?)\s*,\s*"
-    r"End unixtime:\s*(?P<end>\d+(?:\.\d+)?)\s*$",
-    re.MULTILINE,
-)
 DOMAINS_LINE = re.compile(r"^FOURCOLOR_DOMAINS:\s*(\d+)\s*$", re.MULTILINE)
 COMPLETION_MARKER = "FOUR_COLOR_THEOREMS_COMPLETED"
 REQUIRED_THEOREMS = ["FOUR_COLOR", "FOUR_COLOR_PLANAR_GRAPH", "FOUR_COLOR_MAP"]
-
-
-def is_failed(log_text: str) -> bool:
-    for line in log_text.splitlines():
-        if SUSPICIOUS_MARKER.search(line) and not BENIGN_MARKER.search(line):
-            return True
-    return False
-
-
-def parse_timing(log_text: str) -> dict:
-    match = None
-    for candidate in TIME_LINE.finditer(log_text):
-        match = candidate
-    if match is None:
-        return {
-            "elapsed_seconds": None,
-            "start_unixtime": None,
-            "end_unixtime": None,
-        }
-    return {
-        "elapsed_seconds": float(match.group("elapsed")),
-        "start_unixtime": float(match.group("start")),
-        "end_unixtime": float(match.group("end")),
-    }
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:

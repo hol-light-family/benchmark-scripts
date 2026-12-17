@@ -2,9 +2,10 @@
 # run-all.sh <HOL Light repo URL> <commit-ish> [benchmark-results dir]
 #            [runs output dir path]
 #
-# Creates a fresh HOL Light workspace, runs holtest, s2n-bignum ARM and x86,
-# Fermat, Flyspeck, Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare,
-# LightCake, parallel 4CT, and SquarePacking, writes all result JSON files to a dated
+# Creates a fresh HOL Light workspace, runs every benchmark listed in
+# benchmarks.tsv (holtest, s2n-bignum ARM and x86, Fermat, Flyspeck,
+# Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare, LightCake,
+# parallel 4CT, and SquarePacking), writes all result JSON files to a dated
 # directory under benchmark-results, and prepends the run to runs.json.
 #
 # If a benchmark's clone, dependency install, run, or collection fails, the
@@ -12,13 +13,11 @@
 # indexed with the reports that exist, the failures are listed in the
 # manifest's notes, and the script exits nonzero.
 #
-# s2n-bignum, Flyspeck, Fermat, Navier_Stokes, catalan-is-irrational, Horned_Sphere,
-# Poincare, LightCake, and SquarePacking default to the latest commit (HEAD) of their
-# default branches. Set S2N_BIGNUM_COMMIT, FLYSPECK_COMMIT, FERMAT_COMMIT,
-# NAVIER_STOKES_COMMIT, CATALAN_IS_IRRATIONAL_COMMIT, HORNED_SPHERE_COMMIT,
-# POINCARE_COMMIT,
-# LIGHTCAKE_COMMIT, or SQUARE_PACKING_COMMIT to pin a specific commit-ish
-# instead.
+# Every benchmark with a repository defaults to the latest commit (HEAD) of its
+# default branch. Set <PREFIX>_COMMIT (for example FERMAT_COMMIT or
+# S2N_BIGNUM_COMMIT) to pin a specific commit-ish instead, or <PREFIX>_REPO_URL
+# to use another repository. The prefixes are in the env_prefix column of
+# benchmarks.tsv.
 #
 # Set NOTIFY_TO to an e-mail address to be notified. Each benchmark's run.sh
 # sends its own message when it ends, and run-all.sh sends a final summary, or
@@ -28,6 +27,7 @@ set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$script_dir/common/notify.sh"
+source "$script_dir/common/benchmarks.sh"
 # NOTIFY_LOG, if set by the caller, is this script's own output log. Keep it
 # out of the environment so that child scripts do not inherit it.
 run_all_log=${NOTIFY_LOG:-}
@@ -44,24 +44,8 @@ hol_commit_ish=$2
 results_root=${3:-"$HOME/benchmark-results"}
 runs_parent=${4:-"$HOME/holbench-runs"}
 
-s2n_repo_url=${S2N_BIGNUM_REPO_URL:-https://github.com/awslabs/s2n-bignum.git}
-s2n_commit=${S2N_BIGNUM_COMMIT:-HEAD}
-flyspeck_repo_url=${FLYSPECK_REPO_URL:-https://github.com/hol-light-family/Flyspeck.git}
-flyspeck_commit=${FLYSPECK_COMMIT:-HEAD}
-fermat_repo_url=${FERMAT_REPO_URL:-https://github.com/hol-light-family/Fermat.git}
-fermat_commit=${FERMAT_COMMIT:-HEAD}
-navier_stokes_repo_url=${NAVIER_STOKES_REPO_URL:-https://github.com/hol-light-family/Navier_Stokes.git}
-navier_stokes_commit=${NAVIER_STOKES_COMMIT:-HEAD}
-catalan_is_irrational_repo_url=${CATALAN_IS_IRRATIONAL_REPO_URL:-https://github.com/hol-light-family/catalan-is-irrational.git}
-catalan_is_irrational_commit=${CATALAN_IS_IRRATIONAL_COMMIT:-HEAD}
-horned_sphere_repo_url=${HORNED_SPHERE_REPO_URL:-https://github.com/hol-light-family/Horned_Sphere.git}
-horned_sphere_commit=${HORNED_SPHERE_COMMIT:-HEAD}
-poincare_repo_url=${POINCARE_REPO_URL:-https://github.com/hol-light-family/Poincare.git}
-poincare_commit=${POINCARE_COMMIT:-HEAD}
-lightcake_repo_url=${LIGHTCAKE_REPO_URL:-https://github.com/hol-light-family/LightCake.git}
-lightcake_commit=${LIGHTCAKE_COMMIT:-HEAD}
-square_packing_repo_url=${SQUARE_PACKING_REPO_URL:-https://github.com/hol-light-family/SquarePacking.git}
-square_packing_commit=${SQUARE_PACKING_COMMIT:-HEAD}
+s2n_repo_url=$(bm_repo_url s2n-bignum-arm)
+s2n_commit=$(bm_commit s2n-bignum-arm)
 
 mkdir -p "$results_root" "$runs_parent"
 results_root=$(cd "$results_root" && pwd)
@@ -274,10 +258,10 @@ collect_and_record() {
   fi
 }
 
-# Fermat and Flyspeck are the longest benchmarks (about 4 hours each) and are
-# single-core, so they are started first, in the background, and run alongside
-# holtest and s2n-bignum. They are waited for with the other background
-# benchmarks further down.
+# Fermat and Flyspeck (the "early" benchmarks of benchmarks.tsv) are the
+# longest benchmarks (about 4 hours each) and are single-core, so they are
+# started first, in the background, and run alongside holtest and s2n-bignum.
+# They are waited for with the other background benchmarks further down.
 parallel_labels=()
 parallel_pids=()
 # start_parallel <label> <wrapper log> <command...>
@@ -289,39 +273,52 @@ start_parallel() {
   parallel_pids+=("$!")
 }
 
-# clone_benchmark <label> <log name> <script dir> <repo URL> <commit-ish>
-#                 <checkout dir> <commit file>
+# clone_benchmark <name>: clone a benchmark of benchmarks.tsv into the
+# workspace. Returns nonzero if that failed.
 clone_benchmark() {
-  local label=$1 log_name=$2 dir=$3 url=$4 commit=$5 checkout=$6 commit_file=$7
+  local name=$1 label checkout
+  label=$(bm_get "$name" checkout)
+  checkout=$label
   echo
   echo "===== Clone $label ====="
-  if setup_step "$label clone" "$workspace/logs/$log_name-clone.log" \
-      "$script_dir/$dir/ubuntu/clone-repo.sh" "$workspace" "$url" "$commit"; then
-    echo "$label: $(cat "$workspace/$checkout/$commit_file")"
+  if setup_step "$label clone" "$workspace/logs/$name-clone.log" \
+      "$script_dir/$(bm_get "$name" scripts_dir)/ubuntu/clone-repo.sh" \
+      "$workspace" "$(bm_repo_url "$name")" "$(bm_commit "$name")"; then
+    echo "$label: $(cat "$workspace/$checkout/$(bm_get "$name" commit_file)")"
     return 0
   fi
   return 1
 }
 
-fermat_ready=false
-clone_benchmark Fermat fermat Fermat \
-  "$fermat_repo_url" "$fermat_commit" Fermat FERMAT_COMMIT \
-  && fermat_ready=true
-if $fermat_ready; then
-  start_parallel Fermat "$workspace/logs/fermat-run-wrapper.log" \
-    "$script_dir/fermat/ubuntu/run.sh" \
-    "$workspace/Fermat" "$hol_dir" "$workspace/logs/fermat-run.log"
-fi
+# start_benchmark <name>: start a cloned benchmark in the background.
+start_benchmark() {
+  local name=$1 checkout
+  checkout=$(bm_get "$name" checkout)
+  start_parallel "$checkout" "$workspace/logs/$name-run-wrapper.log" \
+    "$script_dir/$(bm_get "$name" scripts_dir)/ubuntu/run.sh" \
+    "$workspace/$checkout" "$hol_dir" "$workspace/logs/$name-run.log"
+}
 
-flyspeck_ready=false
-clone_benchmark Flyspeck flyspeck Flyspeck \
-  "$flyspeck_repo_url" "$flyspeck_commit" Flyspeck FLYSPECK_COMMIT \
-  && flyspeck_ready=true
-if $flyspeck_ready; then
-  start_parallel Flyspeck "$workspace/logs/flyspeck-run-wrapper.log" \
-    "$script_dir/Flyspeck/ubuntu/run.sh" \
-    "$workspace/Flyspeck" "$hol_dir" "$workspace/logs/flyspeck-run.log"
-fi
+# collect_benchmark <name>: write the benchmark's report.
+collect_benchmark() {
+  local name=$1 checkout
+  checkout=$(bm_get "$name" checkout)
+  collect_and_record \
+    "$checkout" \
+    "$workspace/logs/$name-collect.stdout.json" \
+    "$script_dir/$(bm_get "$name" scripts_dir)/collect-results.py" \
+    "$workspace/$checkout" "$workspace/logs/$name-run.log" \
+    --hol-light-dir "$hol_dir" -o "$result_dir/$(bm_report_file "$name")"
+}
+
+# ready[<name>] is true for a benchmark that was cloned.
+declare -A ready
+for name in $(bm_names early); do
+  if clone_benchmark "$name"; then
+    ready[$name]=true
+    start_benchmark "$name"
+  fi
+done
 
 # HOL Light holtest.
 echo
@@ -365,66 +362,32 @@ if setup_step "s2n-bignum clone" "$workspace/logs/s2n-clone.log" \
   done
 fi
 
-# Navier_Stokes, catalan-is-irrational, Poincare, LightCake, and 4CT run
-# together here, and Fermat and Flyspeck (started before holtest) are still
-# running with them if they have not finished. They can safely overlap: Flyspeck's full
-# sequence, Fermat's load, and the Navier_Stokes,
-# catalan-is-irrational, Poincare, and LightCake sessions are single-core (Navier_Stokes
-# peaks at about 8 GB, Poincare at about 18 GB), while 4CT uses OCaml domains
-# and the run script enforces its own limit.
-#
-navier_stokes_ready=false
-catalan_is_irrational_ready=false
-horned_sphere_ready=false
-poincare_ready=false
-lightcake_ready=false
-clone_benchmark Navier_Stokes navier-stokes navier-stokes \
-  "$navier_stokes_repo_url" "$navier_stokes_commit" \
-  Navier_Stokes NAVIER_STOKES_COMMIT \
-  && navier_stokes_ready=true
-clone_benchmark catalan-is-irrational catalan-is-irrational catalan-is-irrational \
-  "$catalan_is_irrational_repo_url" "$catalan_is_irrational_commit" \
-  catalan-is-irrational CATALAN_IS_IRRATIONAL_COMMIT \
-  && catalan_is_irrational_ready=true
-clone_benchmark Horned_Sphere horned-sphere horned-sphere \
-  "$horned_sphere_repo_url" "$horned_sphere_commit" \
-  Horned_Sphere HORNED_SPHERE_COMMIT \
-  && horned_sphere_ready=true
-clone_benchmark Poincare poincare poincare \
-  "$poincare_repo_url" "$poincare_commit" Poincare POINCARE_COMMIT \
-  && poincare_ready=true
-clone_benchmark LightCake lightcake lightcake \
-  "$lightcake_repo_url" "$lightcake_commit" LightCake LIGHTCAKE_COMMIT \
-  && lightcake_ready=true
+# The "parallel" benchmarks (Navier_Stokes, catalan-is-irrational,
+# Horned_Sphere, Poincare, LightCake, and 4CT) run together here, and the early
+# ones (started before holtest) are still running with them if they have not
+# finished. They can safely overlap: the Flyspeck and Fermat loads and the
+# Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare, and LightCake
+# sessions are single-core (Navier_Stokes peaks at about 8 GB, Poincare at
+# about 18 GB), while 4CT uses OCaml domains and the run script enforces its
+# own limit.
+parallel_names=()
+for name in $(bm_names parallel); do
+  if bm_has_repo "$name"; then
+    parallel_names+=("$(bm_get "$name" checkout)")
+    if clone_benchmark "$name"; then
+      ready[$name]=true
+    fi
+  fi
+done
 
 echo
-echo "===== Start Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare, LightCake, and parallel 4CT ====="
-current_step="Navier_Stokes, catalan-is-irrational, Horned_Sphere, Poincare, LightCake, and 4CT (Fermat and Flyspeck still running in the background if started)"
-if $navier_stokes_ready; then
-  start_parallel Navier_Stokes "$workspace/logs/navier-stokes-run-wrapper.log" \
-    "$script_dir/navier-stokes/ubuntu/run.sh" \
-    "$workspace/Navier_Stokes" "$hol_dir" "$workspace/logs/navier-stokes-run.log"
-fi
-if $catalan_is_irrational_ready; then
-  start_parallel catalan-is-irrational "$workspace/logs/catalan-is-irrational-run-wrapper.log" \
-    "$script_dir/catalan-is-irrational/ubuntu/run.sh" \
-    "$workspace/catalan-is-irrational" "$hol_dir" "$workspace/logs/catalan-is-irrational-run.log"
-fi
-if $horned_sphere_ready; then
-  start_parallel Horned_Sphere "$workspace/logs/horned-sphere-run-wrapper.log" \
-    "$script_dir/horned-sphere/ubuntu/run.sh" \
-    "$workspace/Horned_Sphere" "$hol_dir" "$workspace/logs/horned-sphere-run.log"
-fi
-if $poincare_ready; then
-  start_parallel Poincare "$workspace/logs/poincare-run-wrapper.log" \
-    "$script_dir/poincare/ubuntu/run.sh" \
-    "$workspace/Poincare" "$hol_dir" "$workspace/logs/poincare-run.log"
-fi
-if $lightcake_ready; then
-  start_parallel LightCake "$workspace/logs/lightcake-run-wrapper.log" \
-    "$script_dir/lightcake/ubuntu/run.sh" \
-    "$workspace/LightCake" "$hol_dir" "$workspace/logs/lightcake-run.log"
-fi
+echo "===== Start ${parallel_names[*]}, and parallel 4CT ====="
+current_step="${parallel_names[*]}, and 4CT (the early benchmarks still running in the background if started)"
+for name in $(bm_names parallel); do
+  if bm_has_repo "$name" && [ "${ready[$name]:-}" = true ]; then
+    start_benchmark "$name"
+  fi
+done
 start_parallel 4CT "$workspace/logs/4ct-run-wrapper.log" \
   "$script_dir/4CT/ubuntu/run.sh" \
   "$hol_dir" "$workspace/logs/4ct-run.log"
@@ -439,62 +402,11 @@ for i in "${!parallel_pids[@]}"; do
 done
 
 # Collect these now, so that a SquarePacking problem cannot lose them.
-if $fermat_ready; then
-  collect_and_record \
-    "Fermat" \
-    "$workspace/logs/fermat-collect.stdout.json" \
-    "$script_dir/fermat/collect-results.py" \
-    "$workspace/Fermat" "$workspace/logs/fermat-run.log" \
-    --hol-light-dir "$hol_dir" -o "$result_dir/fermat-results.json"
-fi
-if $flyspeck_ready; then
-  collect_and_record \
-    "Flyspeck" \
-    "$workspace/logs/flyspeck-collect.stdout.json" \
-    "$script_dir/Flyspeck/collect-results.py" \
-    "$workspace/Flyspeck" "$workspace/logs/flyspeck-run.log" \
-    --hol-light-dir "$hol_dir" -o "$result_dir/flyspeck-results.json"
-fi
-if $navier_stokes_ready; then
-  collect_and_record \
-    "Navier_Stokes" \
-    "$workspace/logs/navier-stokes-collect.stdout.json" \
-    "$script_dir/navier-stokes/collect-results.py" \
-    "$workspace/Navier_Stokes" "$workspace/logs/navier-stokes-run.log" \
-    --hol-light-dir "$hol_dir" -o "$result_dir/navier-stokes-results.json"
-fi
-if $catalan_is_irrational_ready; then
-  collect_and_record \
-    "catalan-is-irrational" \
-    "$workspace/logs/catalan-is-irrational-collect.stdout.json" \
-    "$script_dir/catalan-is-irrational/collect-results.py" \
-    "$workspace/catalan-is-irrational" "$workspace/logs/catalan-is-irrational-run.log" \
-    --hol-light-dir "$hol_dir" -o "$result_dir/catalan-is-irrational-results.json"
-fi
-if $horned_sphere_ready; then
-  collect_and_record \
-    "Horned_Sphere" \
-    "$workspace/logs/horned-sphere-collect.stdout.json" \
-    "$script_dir/horned-sphere/collect-results.py" \
-    "$workspace/Horned_Sphere" "$workspace/logs/horned-sphere-run.log" \
-    --hol-light-dir "$hol_dir" -o "$result_dir/horned-sphere-results.json"
-fi
-if $poincare_ready; then
-  collect_and_record \
-    "Poincare" \
-    "$workspace/logs/poincare-collect.stdout.json" \
-    "$script_dir/poincare/collect-results.py" \
-    "$workspace/Poincare" "$workspace/logs/poincare-run.log" \
-    --hol-light-dir "$hol_dir" -o "$result_dir/poincare-results.json"
-fi
-if $lightcake_ready; then
-  collect_and_record \
-    "LightCake" \
-    "$workspace/logs/lightcake-collect.stdout.json" \
-    "$script_dir/lightcake/collect-results.py" \
-    "$workspace/LightCake" "$workspace/logs/lightcake-run.log" \
-    --hol-light-dir "$hol_dir" -o "$result_dir/lightcake-results.json"
-fi
+for name in $(bm_names early) $(bm_names parallel); do
+  if bm_has_repo "$name" && [ "${ready[$name]:-}" = true ]; then
+    collect_benchmark "$name"
+  fi
+done
 collect_and_record \
   "4CT" \
   "$workspace/logs/4ct-collect.stdout.json" \
@@ -504,28 +416,24 @@ collect_and_record \
 
 # SquarePacking runs alone: its n10 and n12 builds use every core (OCaml
 # domains, and processes for the n10 search), and n12 needs about 30 GB.
-if clone_benchmark SquarePacking square-packing square-packing \
-    "$square_packing_repo_url" "$square_packing_commit" \
-    SquarePacking SQUARE_PACKING_COMMIT \
+square_packing_checkout=$(bm_get square-packing checkout)
+if clone_benchmark square-packing \
   && setup_step "SquarePacking dependencies" \
     "$workspace/logs/square-packing-dependencies.log" \
-    "$script_dir/square-packing/ubuntu/install-dependencies.sh" "$workspace/SquarePacking"; then
+    "$script_dir/square-packing/ubuntu/install-dependencies.sh" \
+    "$workspace/$square_packing_checkout"; then
   run_and_record \
     "SquarePacking" \
     "$workspace/logs/square-packing-run-wrapper.log" \
     "$script_dir/square-packing/ubuntu/run.sh" \
-    "$workspace/SquarePacking" "$hol_dir" "$workspace/logs/square-packing-run.log"
-  collect_and_record \
-    "SquarePacking" \
-    "$workspace/logs/square-packing-collect.stdout.json" \
-    "$script_dir/square-packing/collect-results.py" \
-    "$workspace/SquarePacking" "$workspace/logs/square-packing-run.log" \
-    --hol-light-dir "$hol_dir" -o "$result_dir/square-packing-results.json"
+    "$workspace/$square_packing_checkout" "$hol_dir" "$workspace/logs/square-packing-run.log"
+  collect_benchmark square-packing
 fi
 
 # Index the run with the reports that exist. Missing reports and failed steps
 # are listed in the manifest's notes.
 current_step="Index the run"
+export RUN_ALL_SCRIPT_DIR="$script_dir"
 export RUN_ALL_RESULT_DIR="$result_dir"
 export RUN_ALL_RESULTS_ROOT="$results_root"
 export RUN_ALL_RUN_ID="$run_id"
@@ -544,25 +452,17 @@ if ! python3 <<'PY'
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 result_dir = Path(os.environ["RUN_ALL_RESULT_DIR"])
 results_root = Path(os.environ["RUN_ALL_RESULTS_ROOT"])
 run_id = os.environ["RUN_ALL_RUN_ID"]
-report_entries = [
-    ("HOL Light", "hol-light-results.json"),
-    ("s2n-bignum ARM", "s2n-bignum-arm-results.json"),
-    ("s2n-bignum x86", "s2n-bignum-x86-results.json"),
-    ("Flyspeck", "flyspeck-results.json"),
-    ("Fermat's Last Theorem (Fermat)", "fermat-results.json"),
-    ("Navier-Stokes", "navier-stokes-results.json"),
-    ("Catalan's constant irrational", "catalan-is-irrational-results.json"),
-    ("Alexander's horned sphere (Horned_Sphere)", "horned-sphere-results.json"),
-    ("Poincare conjecture", "poincare-results.json"),
-    ("CakeML compiler correctness (LightCake)", "lightcake-results.json"),
-    ("Four Colour Theorem", "4ct-results.json"),
-    ("Square packing s(n) (SquarePacking)", "square-packing-results.json"),
-]
+sys.path.insert(0, os.path.join(os.environ["RUN_ALL_SCRIPT_DIR"], "common"))
+import benchmarks  # noqa: E402
+
+all_benchmarks = benchmarks.load(os.environ["RUN_ALL_SCRIPT_DIR"])
+report_entries = [(b.report_label, b.report_file) for b in all_benchmarks]
 present = [(label, name) for label, name in report_entries if (result_dir / name).is_file()]
 missing = [label for label, name in report_entries if not (result_dir / name).is_file()]
 if not present:
@@ -601,15 +501,7 @@ manifest = {
     "benchmark_scripts_dirty": os.environ["RUN_ALL_SCRIPTS_DIRTY"] == "true",
     "repositories": {
         "HOL Light": hol_repository,
-        "s2n-bignum": "https://github.com/awslabs/s2n-bignum",
-        "Flyspeck": "https://github.com/hol-light-family/Flyspeck",
-        "Fermat": "https://github.com/hol-light-family/Fermat",
-        "Navier-Stokes": "https://github.com/hol-light-family/Navier_Stokes",
-        "catalan-is-irrational": "https://github.com/hol-light-family/catalan-is-irrational",
-        "Horned_Sphere": "https://github.com/hol-light-family/Horned_Sphere",
-        "Poincare": "https://github.com/hol-light-family/Poincare",
-        "LightCake": "https://github.com/hol-light-family/LightCake",
-        "SquarePacking": "https://github.com/hol-light-family/SquarePacking",
+        **{b.repo_key: b.repo_web_url for b in all_benchmarks if b.repo_url},
         "benchmark-scripts": "https://github.com/hol-light-family/benchmark-scripts",
     },
     "reports": [{"label": label, "file": name} for label, name in present],

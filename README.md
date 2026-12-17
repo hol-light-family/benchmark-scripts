@@ -61,22 +61,23 @@ nonzero. The final e-mail lists the failed steps, and the step that was running
 if the script stopped early.
 It refuses to overwrite an existing result directory.
 
-## Add one benchmark to an existing run
+## Run one benchmark for an existing run
 
-`add-benchmark.sh` runs a single benchmark for a run that is already under
+`run-one-benchmark.sh` runs a single benchmark for a run that is already under
 `benchmark-results` and adds its report to that run's `manifest.json`. Use it
 for a benchmark that was added after the run, or one that failed in it:
 
 ```bash
-./add-benchmark.sh \
+./run-one-benchmark.sh \
   <benchmark> \
   <run id> \
   [benchmark-results dir] \
   [runs parent output dir]
 ```
 
-`<benchmark>` is `fermat`, `flyspeck`, `navier-stokes`,
-`catalan-is-irrational`, `horned-sphere`, `poincare`, or `lightcake`.
+`<benchmark>` is a name from `benchmarks.tsv` whose `run_one` is `yes`:
+`fermat`, `flyspeck`, `navier-stokes`, `catalan-is-irrational`,
+`horned-sphere`, `poincare`, or `lightcake`.
 `<run id>` is the run's directory name, for example
 `2026-12-13-18bf208633d206f69a63d7691630ed5ade0626fb`. The script builds a
 fresh HOL Light workspace at the run's commit (from the manifest), runs the
@@ -87,6 +88,23 @@ benchmark leaves the "No report for" note, and an `added_reports` entry records
 the benchmark-scripts commit. `runs.json` does not change. It refuses to
 replace an existing report. The holscript poller runs it for a `holbench` mail
 with the benchmark name and run id on lines 3 and 4.
+
+## The list of benchmarks
+
+`benchmarks.tsv` is the one list of benchmarks: names, report labels, script
+directories, checkout directories, default repositories, the environment
+variable prefix that pins a commit or repository (`<PREFIX>_COMMIT`,
+`<PREFIX>_REPO_URL`), the phase of `run-all.sh` that runs the benchmark, and
+whether `run-one-benchmark.sh` supports it. `run-all.sh`,
+`run-one-benchmark.sh` and the holscript poller read it through
+`common/benchmarks.sh` and `common/benchmarks.py`. To add a benchmark, add a
+row, the benchmark's directory (`ubuntu/clone-repo.sh`, `ubuntu/run.sh`,
+`collect-results.py`), and an entry in the results repository's
+`benchmarks-registry.js`.
+
+Most `collect-results.py` scripts are thin: they supply how to read their log
+and call `run_collector` in `common/collect_common.py`, which does the
+argument parsing, commit lookup, JSON layout, and exit status.
 
 ## E-mail notifications
 
