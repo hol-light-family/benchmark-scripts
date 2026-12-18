@@ -70,8 +70,9 @@ provers. They are not failures.
 ## Resources
 
 Upstream reports about four hours on one core and 7 GB of memory (OCaml 5.4.0,
-bytecode). `run-all.sh` starts this benchmark first, in the background, so that
-it overlaps with every other benchmark, as it does for Flyspeck.
+bytecode). `run-all.sh` starts this benchmark first, in the background, as it
+does Flyspeck, so that it overlaps with the benchmarks that run before
+SquarePacking, which runs alone at the end.
 
 ## HOL Light version
 

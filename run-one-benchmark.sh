@@ -19,12 +19,15 @@
 # flyspeck, navier-stokes, catalan-is-irrational, horned-sphere, poincare,
 # lightcake). The other benchmarks are not supported here.
 #
-# The script refuses to replace a report that already exists. Set
+# The script refuses to replace a report that passed, and replaces one that did
+# not (a benchmark that failed in the run). Set
 # <PREFIX>_COMMIT and <PREFIX>_REPO_URL (for example FERMAT_COMMIT) to pin a
 # benchmark's revision or repository, as for run-all.sh.
 #
 # If the benchmark's run fails but its report was written, the report is still
-# added (as failed), as run-all.sh does, and the script exits nonzero.
+# added (as failed), as run-all.sh does, and the script exits nonzero. The
+# benchmark's "Failed steps" in the manifest's notes are dropped once its
+# report is added.
 #
 # Set NOTIFY_TO to an e-mail address to be notified; see common/notify.sh.
 set -euo pipefail
@@ -81,9 +84,21 @@ if [ ! -f "$manifest" ]; then
   echo "No manifest for run $run_id: $manifest" >&2
   exit 1
 fi
+# A passing report is never replaced. A failed or incomplete one is, so that a
+# benchmark that failed in the run can be repeated.
 if [ -e "$result_dir/$report" ]; then
-  echo "$result_dir/$report already exists; not replacing it." >&2
-  exit 1
+  if python3 - "$result_dir/$report" <<'PY'
+import json
+import sys
+
+counts = json.load(open(sys.argv[1])).get("counts", {})
+sys.exit(0 if counts.get("fail", 1) == 0 and counts.get("missing", 1) == 0 else 1)
+PY
+  then
+    echo "$result_dir/$report already has a passing result; not replacing it." >&2
+    exit 1
+  fi
+  echo "Replacing the existing $report, which did not pass."
 fi
 mkdir -p "$runs_parent"
 runs_parent=$(cd "$runs_parent" && pwd)
@@ -170,11 +185,13 @@ fi
 echo "$label: $(cat "$workspace/$checkout/$marker")"
 
 run_log="$workspace/logs/$scripts-run.log"
+wrapper_log="$workspace/logs/$scripts-run-wrapper.log"
 echo
 echo "===== $label ====="
 echo "Log: $run_log"
+# run.sh writes $run_log itself; its own messages go to a separate file.
 if NOTIFY_LOG="$run_log" "$script_dir/$scripts/ubuntu/run.sh" \
-    "$workspace/$checkout" "$hol_dir" "$run_log" > "$run_log" 2>&1; then
+    "$workspace/$checkout" "$hol_dir" "$run_log" > "$wrapper_log" 2>&1; then
   echo "Completed: $label"
 else
   status=$?
@@ -199,17 +216,22 @@ fi
 echo
 echo "===== Add $report to $manifest ====="
 python3 - "$manifest" "$label" "$report" "$repo_key" "$repo_url" \
-    "$scripts_commit" "$benchmark" <<'PY'
+    "$scripts_commit" "$benchmark" "$checkout" <<'PY'
 import json
 import re
 import sys
 
-path, label, report, repo_key, repo_url, scripts_commit, benchmark = sys.argv[1:8]
+path, label, report, repo_key, repo_url, scripts_commit, benchmark, checkout = sys.argv[1:9]
 manifest = json.load(open(path))
 
-reports = [r for r in manifest["reports"] if r["file"] != report]
-reports.append({"label": label, "file": report})
-manifest["reports"] = reports
+# Keep the order of benchmarks.tsv: put the report where the benchmark's
+# label stood, or after the others if it is new.
+old = manifest["reports"]
+entry = {"label": label, "file": report}
+if any(r["file"] == report for r in old):
+    manifest["reports"] = [entry if r["file"] == report else r for r in old]
+else:
+    manifest["reports"] = old + [entry]
 
 web_url = re.sub(r"\.git$", "", re.sub(r"^git@github\.com:", "https://github.com/", repo_url)).rstrip("/")
 manifest["repositories"][repo_key] = web_url
@@ -222,6 +244,13 @@ for note in manifest.get("notes", []):
         missing = [x for x in m.group(1).split(", ") if x != label]
         if missing:
             notes.append("Partial run. No report for: " + ", ".join(missing) + ".")
+    elif note.startswith("Failed steps: "):
+        # run-all.sh lists "<checkout> (exit N)", "<checkout> clone (exit N)" and
+        # "<checkout> collection (exit N)"; the ones of this benchmark are repaired.
+        steps = [x for x in note[len("Failed steps: "):].rstrip(".").split("; ")
+                 if not re.fullmatch(re.escape(checkout) + r"( clone| collection)? \(exit \d+\)", x)]
+        if steps:
+            notes.append("Failed steps: " + "; ".join(steps) + ".")
     else:
         notes.append(note)
 if notes:
